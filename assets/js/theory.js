@@ -63,7 +63,9 @@ function highlight(node, terms) {
 }
 
 export function sourceDetails(kind, item) {
-  const science = references(kind, item.id);
+  const science = kind === 'test'
+    ? [...new Set([...references('card', item.card.id), ...references(kind, item.id)])]
+    : references(kind, item.id);
   if (!science.length && kind !== 'test') return null;
   const list = element('ul');
   for (const source of science) {

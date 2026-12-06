@@ -13,7 +13,6 @@ function timeLabel(due, now) {
 export function initErrors(progress, refreshBadge) {
   const status = byId('error-status');
   const content = byId('error-content');
-  const mode = picker(byId('error-mode'), 'Список', [{ id: 'one', title: 'По одной' }], reset);
   const type = picker(byId('error-type'), 'Все типы',
     [{ id: 'test', title: 'Тесты' }, { id: 'recall', title: 'Формулировки' }], reset);
   const clear = byId('errors-clear');
@@ -49,17 +48,15 @@ export function initErrors(progress, refreshBadge) {
     reviewing = true;
     const node = questionCard(card, title, item.id);
     const grade = async (correct) => {
-      const result = await progress.updateErrors((errors) => gradeReview(errors, kind, item.id, correct));
+      await progress.updateErrors((errors) => gradeReview(errors, kind, item.id, correct));
       refreshBadge();
-      return result;
     };
     if (kind === 'test') node.append(choiceAnswer(item, { onGrade: grade, onNext: advance }));
     else node.append(writtenAnswer(card, {
       onGrade: async (correct) => {
-        const result = await grade(correct);
+        await grade(correct);
         if (!node.isConnected) return;
-        node.append(element('p', 'feedback ' + (correct ? 'correct' : 'incorrect'), result),
-          button('Дальше', advance, true));
+        node.append(button('Дальше', advance, true));
       }
     }));
     const controls = element('div', 'actions');
@@ -96,18 +93,13 @@ export function initErrors(progress, refreshBadge) {
     status.textContent = completed + (filtered.length ? 'Записей: ' + filtered.length + ' · К повторению сейчас: ' + due.length + '.'
       : all.length ? 'По выбранным фильтрам ошибок нет.' : 'Ошибок пока нет.');
     const start = button('Повторить сейчас (' + due.length + ')', () => {
-        completed = '';
-        session = shuffle(due);
-        index = 0;
-        renderOne();
+      completed = '';
+      session = filter.random ? shuffle(due) : due.sort((a, b) => a.card.exam - b.card.exam
+        || a.item.id.localeCompare(b.item.id));
+      index = 0;
+      renderOne();
     });
     start.disabled = !due.length;
-    if (mode.getValue() === 'one') {
-      if (filtered.length && !due.length) {
-        content.replaceChildren(start, element('p', 'summary upcoming', 'Ближайшее повторение. ' + timeLabel(filtered[0].record.due, now) + '.'));
-      } else content.replaceChildren(start);
-      return;
-    }
     const rows = filtered.map((entry) => {
       const row = element('article', 'mrow error-row');
       row.dataset.itemId = entry.item.id;

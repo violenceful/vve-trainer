@@ -64,30 +64,27 @@ textarea:focus{outline:3px solid var(--acc);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important}}
 
 /* Natural science: long title, linked filters, sources, and result text. */
-p.summary, .footer p { margin-top: 0 }
-.footer p { margin-bottom: 0 }
+p.summary { margin-top: 0 }
 .hdr h1 { width: calc(100% - 104px); white-space: normal; overflow-wrap: anywhere }
 #notes-search { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surf); color: var(--ink); font: inherit }
 .order-chip { align-self: flex-start }
-#errors .toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) }
-#errors [data-section], #errors [data-exam] { grid-column: 1 / -1 }
-#recall-content, .upcoming { margin-top: 10px }
+#recall-content { margin-top: 10px }
 #test-restart { margin-bottom: 14px }
 .sec:has(+ .card) { margin-bottom: 0 }
 .theory strong, a { color: var(--acc) }
 a, .mrow-t { overflow-wrap: anywhere }
 .equation { padding: 2px 4px; background: var(--formula-bg); border-radius: 8px; overflow-wrap: anywhere }
 mark { color: var(--ink); background: var(--tag-bg) }
-.exercise details, .sources { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line) }
+.sources { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line) }
 summary { color: var(--acc); cursor: pointer; font-weight: 600 }
 .sources, .source-note, .option-note { font-size: 13px }
 .sources ul { padding-left: 22px }
 .source-note, .option-note { display: block; color: var(--mute) }
 .option-note { margin-top: 4px }
-.feedback { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surf) }
-.feedback p { margin: 0 }
-.feedback.correct > p:first-child { color: var(--good) }
-.feedback.incorrect > p:first-child, .warning { color: var(--bad) }
+.btn.theory-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left }
+.theory-toggle[aria-expanded="true"] .chapter-chevron { transform: rotate(225deg); margin-top: 5px }
+.related-theory { margin-top: 10px }
+.warning { color: var(--bad) }
 .stat-list div { display: flex; justify-content: space-between; gap: 10px }
 .stat-list dd { margin: 0; font-weight: 600 }
 .error-row .btn { display: inline-flex; align-items: center; width: auto; min-height: 34px; padding: 0 11px; font-size: 13px }

@@ -1,6 +1,26 @@
 import { shuffle } from './catalog.js';
 import { sourceDetails, theoryBody } from './theory.js';
-import { button, details, element } from './ui.js';
+import { button, element } from './ui.js';
+
+let theoryCardCount = 0;
+
+function relatedTheory(question) {
+  const card = element('article', 'card related-theory');
+  card.id = 'related-theory-' + ++theoryCardCount;
+  card.hidden = true;
+  card.append(element('h3', 'card-t', question.card.title), theoryBody(question.card), sourceDetails('test', question));
+  const toggle = button('Связанная теория', () => {
+    card.hidden = !card.hidden;
+    toggle.setAttribute('aria-expanded', String(!card.hidden));
+  }, true);
+  toggle.classList.add('theory-toggle');
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-controls', card.id);
+  const arrow = element('span', 'chapter-chevron');
+  arrow.setAttribute('aria-hidden', 'true');
+  toggle.append(arrow);
+  return { card, toggle };
+}
 
 export function choiceAnswer(question, { onGrade, onNext, canSkip = false }) {
   const root = element('div');
@@ -8,15 +28,8 @@ export function choiceAnswer(question, { onGrade, onNext, canSkip = false }) {
   options.setAttribute('role', 'group');
   options.setAttribute('aria-label', 'Варианты ответа');
   const controls = element('div', 'actions');
-  const feedback = element('div', 'feedback');
-  feedback.setAttribute('role', 'status');
-  feedback.hidden = true;
-  const related = details('Связанная теория', element('h3', '', question.card.title), theoryBody(question.card));
-  const cardSources = sourceDetails('card', question.card);
-  if (cardSources) related.append(cardSources);
-  related.hidden = true;
-  const testSources = sourceDetails('test', question);
-  testSources.hidden = true;
+  const { card: related, toggle } = relatedTheory(question);
+  toggle.hidden = true;
   let selected = null;
   let checked = false;
   const shuffled = shuffle(question.options);
@@ -53,15 +66,9 @@ export function choiceAnswer(question, { onGrade, onNext, canSkip = false }) {
       node.lastElementChild.append(element('span', 'option-note', label
         + (isKey ? question.explanation : question.wrong_explanations[value])));
     });
-    feedback.classList.add(correct ? 'correct' : 'incorrect');
-    feedback.append(element('p', '', correct ? 'Верно.' : 'Неверно. Правильный ответ выделен.'));
-    feedback.hidden = false;
-    related.hidden = false;
-    testSources.hidden = false;
-    next.textContent = 'Следующий вопрос';
+    toggle.hidden = false;
     next.removeAttribute('title');
-    const result = await onGrade(correct);
-    if (result) feedback.append(element('p', '', result));
+    await onGrade(correct);
     check.hidden = true;
     next.disabled = false;
     next.hidden = false;
@@ -73,7 +80,7 @@ export function choiceAnswer(question, { onGrade, onNext, canSkip = false }) {
   next.hidden = !canSkip;
   options.append(...buttons);
   controls.append(next);
-  root.append(options, check, feedback, related, testSources, controls);
+  root.append(options, check, toggle, related, controls);
   return root;
 }
 
@@ -83,9 +90,9 @@ export function writtenAnswer(card, { onGrade, onSkip }) {
   input.placeholder = 'Напишите формулировку своими словами';
   input.setAttribute('aria-label', 'Ваш письменный ответ');
   const controls = element('div', 'actions');
-  const compare = element('div', 'feedback');
+  const compare = element('article', 'card related-theory');
   compare.hidden = true;
-  compare.append(element('h3', '', 'Эталонная формулировка'), theoryBody(card));
+  compare.append(element('h3', 'card-t', 'Эталонная формулировка'), theoryBody(card));
   const sources = sourceDetails('card', card);
   if (sources) compare.append(sources);
   const rate = element('div', 'row2');

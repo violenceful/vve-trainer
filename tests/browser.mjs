@@ -59,6 +59,35 @@ async function screenshot(page, file) {
   await page.screenshot({ path: join(evidence, file), animations: 'disabled' });
 }
 
+async function checkReviewTheory(page, panelId) {
+  const panel = page.locator('#' + panelId + '-content');
+  const toggle = panel.getByRole('button', { name: 'Связанная теория', exact: true });
+  const card = panel.locator('.related-theory');
+  const sources = card.locator('details.sources');
+  assert.equal(await panel.locator('details.sources').count(), 1);
+  assert.equal(await panel.locator('.feedback').count(), 0);
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(await card.isVisible(), false);
+  const geometry = await toggle.evaluate((node) => {
+    const styles = getComputedStyle(node);
+    return [node.getBoundingClientRect().width, node.parentElement.getBoundingClientRect().width,
+      styles.display, styles.minHeight, styles.borderRadius];
+  });
+  assert.deepEqual(geometry, [geometry[1], geometry[1], 'flex', '48px', '12px']);
+  await toggle.press('Enter');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(await card.isVisible(), true);
+  assert.equal(await sources.getAttribute('open'), null);
+  assert.equal(await card.getAttribute('id'), await toggle.getAttribute('aria-controls'));
+  await sources.locator('summary').click();
+  const links = await sources.locator('a').evaluateAll((nodes) => nodes.map((node) => node.href));
+  assert.ok(links.length);
+  assert.equal(new Set(links).size, links.length);
+  await toggle.click();
+  assert.equal(await card.isVisible(), false);
+  await toggle.click();
+}
+
 const state = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), ERRORS_KEY);
 const itemId = (page, panel) => page.locator(itemSelector(panel)).first().getAttribute('data-item-id');
 
@@ -91,7 +120,7 @@ test('тренажёр в браузере', async (t) => {
   t.diagnostic(name + ' ' + engine + ', headless, ' + process.platform);
   const context = (options = {}) => browser.newContext({ viewport: { width: 1440, height: 900 }, ...options });
 
-  await t.test('ссылка на каталог, авторский подвал и центрирование заголовка', async () => {
+  await t.test('ссылка на каталог, компактный подвал и центрирование заголовка', async () => {
     const profile = await context();
     try {
       const page = await profile.newPage();
@@ -99,8 +128,8 @@ test('тренажёр в браузере', async (t) => {
       const link = page.getByRole('link', { name: '← Все тренажёры', exact: true });
       assert.equal(await link.getAttribute('href'), 'https://violenceful.github.io/MathLab/');
       assert.equal(await page.locator('#authors, #authors-dialog').count(), 0);
-      assert.match(await page.locator('footer').innerText(), /v2\.0\.0[\s\S]*От авторов[\s\S]*Спасибо/);
-      assert.equal(await page.locator('footer a').getAttribute('href'), 'mailto:violenceful@gmail.com');
+      assert.equal(await page.locator('footer').innerText(), 'Введение в естествознание · v2.0.0');
+      assert.equal(await page.locator('.mathlab-backbar').innerText(), '← Все тренажёры');
       for (const width of [320, 390, 470, 471, 1440]) {
         await page.setViewportSize({ width, height: 844 });
         const [header, title, catalog, theme] = await Promise.all(
@@ -239,7 +268,7 @@ test('тренажёр в браузере', async (t) => {
       assert.deepEqual((await state(page)).errors.test, {});
       await selection(page, 'test', key.text);
       await page.getByRole('button', { name: 'Проверить ответ', exact: true }).click();
-      await page.locator('#test-content .feedback.correct').waitFor();
+      await page.locator('#test-content .option.ok.selected').waitFor();
       assert.equal(await page.locator('#test-content .option:disabled').count(), 4);
       assert.equal(await page.locator('#test-content .option-note').count(), 4);
       assert.deepEqual((await state(page)).errors.test, {});
@@ -250,9 +279,9 @@ test('тренажёр в браузере', async (t) => {
       await selection(page, 'test', second.options.find((option) => option.value !== second.correct).text);
       assert.deepEqual((await state(page)).errors.test, {});
       await page.getByRole('button', { name: 'Проверить ответ', exact: true }).click();
-      await page.locator('#test-content .feedback.incorrect').waitFor();
-      await page.getByText('Связанная теория', { exact: true }).click();
-      assert.equal(await page.locator('#test-content details[open] .theory').count(), 1);
+      await page.locator('#test-content .option.bad.selected').waitFor();
+      await checkReviewTheory(page, 'test');
+      await screenshot(page, name + '-linked-theory-1440-light.png');
       await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
       assert.equal((await state(page)).errors.test[second.id].wrong, 1);
       assert.equal(await page.locator('#error-count').innerText(), '1');
@@ -330,7 +359,49 @@ test('тренажёр в браузере', async (t) => {
     }
   });
 
-  await t.test('старый прогресс, формулировки, два режима ошибок и цикл 1/3/7', async () => {
+  await t.test('список ошибок и порядок повторения в обеих темах', async () => {
+    const ids = ['vve_01_01', 'vve_14_01', 'vve_20_01'];
+    for (const [theme, order, expected] of [['light', 'sequential', ids], ['dark', 'random', [ids[1], ids[2], ids[0]]]]) {
+      const profile = await context({ colorScheme: theme });
+      try {
+        const page = await profile.newPage();
+        await page.addInitScript(({ key, ids }) => {
+          Math.random = () => 0;
+          localStorage.setItem(key, JSON.stringify({
+            test: Object.fromEntries([...ids].reverse().map((id) => [id, { wrong: 1 }])), recall: {}
+          }));
+        }, { key: LEGACY_ERRORS_KEY, ids });
+        const issues = await open(page, server.address + '/');
+        await tab(page, 'test');
+        const geometry = (id) => page.locator('#' + id + ' [data-order]').evaluate((node) => {
+          const css = getComputedStyle(node);
+          return [css.fontSize, css.height, css.borderRadius, css.backgroundColor, css.color];
+        });
+        const reference = await geometry('test');
+        await tab(page, 'errors');
+        assert.deepEqual(await geometry('errors'), reference);
+        assert.equal(await page.locator('#error-mode').count(), 0);
+        assert.equal(await page.locator('#error-content .error-row').count(), 3);
+        await setOrder(page, 'errors', order);
+        assert.equal(await page.locator('#error-content .error-row').count(), 3);
+        await page.getByRole('button', { name: 'Повторить сейчас (3)', exact: true }).click();
+        for (const id of expected) {
+          assert.equal(await itemId(page, 'error'), id);
+          const question = questionById.get(id);
+          await selection(page, 'error', question.options.find((option) => option.value === question.correct).text);
+          await page.getByRole('button', { name: 'Проверить ответ', exact: true }).click();
+          await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
+        }
+        assert.equal(await page.locator('#error-content .error-row').count(), 3);
+        await page.getByRole('button', { name: 'Повторить сейчас (0)', exact: true }).waitFor();
+        assert.deepEqual(issues, []);
+      } finally {
+        await profile.close();
+      }
+    }
+  });
+
+  await t.test('старый прогресс, формулировки, сроки в списке и цикл 1/3/7', async () => {
     const profile = await context({ viewport: { width: 390, height: 844 }, hasTouch: true });
     try {
       const page = await profile.newPage();
@@ -388,12 +459,12 @@ test('тренажёр в браузере', async (t) => {
       await page.getByRole('button', { name: 'Повторить', exact: true }).click();
       await page.getByRole('button', { name: 'Проверка', exact: true }).click();
       await page.getByRole('button', { name: 'Знал', exact: true }).click();
-      await page.locator('#error-content .feedback.correct').waitFor();
+      await page.locator('#error-content').getByRole('button', { name: 'Дальше', exact: true }).waitFor();
+      assert.equal(await page.locator('#error-content .feedback').count(), 0);
       assert.equal((await state(page)).errors.recall.v07.box, 1);
       await page.getByRole('button', { name: 'Дальше', exact: true }).click();
       await choose(page.locator('#errors [data-exam]'), '14');
       await choose(page.locator('#error-type'), 'test');
-      await choose(page.locator('#error-mode'), 'one');
       const question = questionById.get(retainedId);
       for (const [index, days] of [1, 3, 7, 0].entries()) {
         await page.getByRole('button', { name: 'Повторить сейчас (1)', exact: true }).click();
@@ -401,11 +472,16 @@ test('тренажёр в браузере', async (t) => {
         await selection(page, 'error', question.options.find((option) => option.value === question.correct).text);
         assert.equal((await state(page)).errors.test[retainedId].box, index);
         await page.getByRole('button', { name: 'Проверить ответ', exact: true }).click();
+        if (index === 0) {
+          await checkReviewTheory(page, 'error');
+          await screenshot(page, name + '-linked-theory-390-dark.png');
+        }
         await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
         const current = (await state(page)).errors.test[retainedId];
         if (days) {
           assert.equal(current.box, index + 1);
           assert.equal(await page.getByRole('button', { name: 'Повторить сейчас (0)', exact: true }).isEnabled(), false);
+          assert.match(await page.locator('#error-content .mrow-s').innerText(), /^Через /);
           if (index === 0) {
             await screenshot(page, name + '-interval-390-dark.png');
             await page.reload();
@@ -413,7 +489,6 @@ test('тренажёр в браузере', async (t) => {
             await tab(page, 'errors');
             await choose(page.locator('#errors [data-exam]'), '14');
             await choose(page.locator('#error-type'), 'test');
-            await choose(page.locator('#error-mode'), 'one');
             assert.equal((await state(page)).errors.test[retainedId].due, current.due);
           }
           await page.clock.fastForward(days * DAY + 1000);
