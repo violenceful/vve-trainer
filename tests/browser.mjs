@@ -81,6 +81,43 @@ test('тренажёр в браузере', async (t) => {
   t.diagnostic(name + ' ' + engine + ', headless, ' + process.platform);
   const context = (options = {}) => browser.newContext({ viewport: { width: 1440, height: 900 }, ...options });
 
+  await t.test('ссылка на каталог, авторский подвал и центрирование заголовка', async () => {
+    const profile = await context();
+    try {
+      const page = await profile.newPage();
+      const issues = await open(page, server.address + '/vve-trainer/');
+      const link = page.getByRole('link', { name: 'Все тренажёры', exact: true });
+      assert.equal(await link.getAttribute('href'), 'https://violenceful.github.io/MathLab');
+      assert.equal(await page.locator('#authors, #authors-dialog').count(), 0);
+      assert.match(await page.locator('footer').innerText(), /v2\.0\.0[\s\S]*От авторов[\s\S]*Спасибо/);
+      assert.equal(await page.locator('footer a').getAttribute('href'), 'mailto:violenceful@gmail.com');
+      for (const width of [320, 390, 470, 471, 1440]) {
+        await page.setViewportSize({ width, height: 844 });
+        const [header, title, catalog, theme] = await Promise.all(
+          ['.header', 'h1', '.trainers-link', '#theme'].map((selector) => page.locator(selector).boundingBox()));
+        assert.ok(Math.abs((header.x + header.width / 2) - (title.x + title.width / 2)) <= 1, String(width));
+        assert.ok(catalog.height >= 44 && catalog.x + catalog.width <= theme.x, String(width));
+        if (width > 470) assert.ok(catalog.x + catalog.width <= title.x, String(width));
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+      }
+      await link.focus();
+      assert.equal(await link.evaluate((node) => node === document.activeElement), true);
+      await page.route('https://violenceful.github.io/MathLab', (route) => route.fulfill({ body: 'MathLab' }));
+      await Promise.all([page.waitForURL('https://violenceful.github.io/MathLab'), page.keyboard.press('Enter')]);
+      assert.deepEqual(issues, []);
+      if (evidence) {
+        await open(page, server.address + '/');
+        await tab(page, 'errors');
+        await screenshot(page, name + '-header-footer-1440-light.png');
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.locator('#theme').click();
+        await screenshot(page, name + '-header-footer-390-dark.png');
+      }
+    } finally {
+      await profile.close();
+    }
+  });
+
   for (const [width, height] of [[320, 740], [390, 844], [1440, 900]]) {
     await t.test(width + '×' + height + ', корень и подкаталог, обе темы, четыре вкладки', async () => {
       const profile = await context({ viewport: { width, height }, colorScheme: 'light', hasTouch: width < 500 });
@@ -89,9 +126,6 @@ test('тренажёр в браузере', async (t) => {
         const path = width === 1440 ? '/' : '/vve-trainer/';
         const issues = await open(page, server.address + path);
         assert.equal(await page.locator('h1').innerText(), 'Введение в естествознание');
-        await page.locator('#authors').click();
-        assert.equal(await page.locator('#authors-dialog a').getAttribute('href'), 'mailto:violenceful@gmail.com');
-        await page.getByRole('button', { name: 'Закрыть' }).click();
         const initialTop = await page.locator('.tabs').evaluate((node) => node.getBoundingClientRect().top);
         for (const theme of ['light', 'dark']) {
           if (theme === 'dark') await page.locator('#theme').click();

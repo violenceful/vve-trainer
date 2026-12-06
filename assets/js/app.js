@@ -49,7 +49,6 @@ bindTabs((tab) => {
 });
 refresh();
 
-byId('authors').addEventListener('click', () => byId('authors-dialog').showModal());
 window.addEventListener('focus', refresh);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refresh();
