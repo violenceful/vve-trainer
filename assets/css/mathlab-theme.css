@@ -1,0 +1,58 @@
+/* MathLab shared theme tokens.
+   Both existing trainers and the catalog consume these exact design values. */
+:root {
+  --bg: #f2f5f7;
+  --surf: #ffffff;
+  --ink: #12283a;
+  --mute: #5b6f7e;
+  --line: #d5dfe6;
+  --acc: #0b6f7a;
+  --tag-bg: #e5eef2;
+  --formula-bg: #f0f5f8;
+  --accT: #ffffff;
+  --good: #1a7f4b;
+  --error-badge: #416d79;
+  --bad: #b3261e;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1a24;
+    --surf: #16262f;
+    --ink: #e6eef3;
+    --mute: #92a7b4;
+    --line: #2a3d49;
+    --acc: #4fc3cf;
+    --tag-bg: #1e3039;
+    --formula-bg: #1a2b34;
+    --accT: #06222a;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="light"] {
+  --bg: #f2f5f7;
+  --surf: #ffffff;
+  --ink: #12283a;
+  --mute: #5b6f7e;
+  --line: #d5dfe6;
+  --acc: #0b6f7a;
+  --tag-bg: #e5eef2;
+  --formula-bg: #f0f5f8;
+  --accT: #ffffff;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0e1a24;
+  --surf: #16262f;
+  --ink: #e6eef3;
+  --mute: #92a7b4;
+  --line: #2a3d49;
+  --acc: #4fc3cf;
+  --tag-bg: #1e3039;
+  --formula-bg: #1a2b34;
+  --accT: #06222a;
+  color-scheme: dark;
+}

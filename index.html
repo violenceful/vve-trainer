@@ -7,15 +7,23 @@
   <title>Введение в естествознание</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./assets/css/trainer.css">
+  <link rel="stylesheet" href="./assets/css/mathlab-theme.css">
+  <link rel="stylesheet" href="./assets/css/mathlab-components.css">
+  <link rel="stylesheet" href="./assets/css/mathlab-shell.css">
   <script src="./assets/js/theme.js"></script>
+  <script src="./assets/js/mathlab-chapter-picker.js"></script>
   <script type="module" src="./assets/js/app.js"></script>
 </head>
 <body>
   <div class="app">
-    <header class="header">
+    <div class="mathlab-backbar" role="navigation" aria-label="Навигация MathLab">
+      <a class="mathlab-home-link" href="https://violenceful.github.io/MathLab/">← Все тренажёры</a>
+      <span class="mathlab-backbar-label">MathLab</span>
+    </div>
+    <header class="hdr">
+      <span class="course-mark" aria-hidden="true">⚛</span>
       <h1>Введение в естествознание</h1>
-      <a class="trainers-link" href="https://violenceful.github.io/MathLab">Все тренажёры</a>
-      <button class="theme-button" id="theme" type="button" aria-label="Переключить тему"></button>
+      <button class="theme" id="theme" type="button" aria-label="Переключить тему"></button>
     </header>
 
     <nav class="tabs" role="tablist" aria-label="Режимы">
@@ -23,68 +31,62 @@
       <button id="tab-recall" role="tab" aria-controls="recall" aria-selected="false" tabindex="-1" type="button">Формулировки</button>
       <button id="tab-test" role="tab" aria-controls="test" aria-selected="false" tabindex="-1" type="button">Тест</button>
       <button id="tab-errors" role="tab" aria-controls="errors" aria-selected="false" tabindex="-1" type="button">
-        Ошибки<span class="badge" id="error-count" hidden></span>
+        Ошибки<span class="mathlab-error-badge" aria-hidden="true" id="error-count" hidden></span>
       </button>
     </nav>
 
-    <p class="status warning" id="storage-warning" role="status" hidden></p>
-    <noscript><p class="status">Для работы тренажёра включите JavaScript.</p></noscript>
-    <main>
-      <section id="notes" role="tabpanel" aria-labelledby="tab-notes">
-        <div class="filters" data-filters>
-          <label>Раздел<select data-section></select></label>
-          <label>Экзаменационный вопрос<select data-exam></select></label>
+    <p class="summary warning" id="storage-warning" role="status" hidden></p>
+    <noscript><p class="summary">Для работы тренажёра включите JavaScript.</p></noscript>
+    <main class="view-stage">
+      <section id="notes" class="view" role="tabpanel" aria-labelledby="tab-notes">
+        <div class="toolbar">
+          <div class="chapter-picker" id="notes-section" data-section role="group" aria-label="Раздел"></div>
+          <div class="chapter-picker" id="notes-exam" data-exam role="group" aria-label="Экзаменационный вопрос"></div>
           <label class="wide">Поиск по конспекту<input id="notes-search" type="search" placeholder="Термин, имя или фраза"></label>
         </div>
-        <p class="status" id="notes-status" role="status"></p>
+        <p class="summary" id="notes-status" role="status"></p>
         <div id="notes-content"></div>
       </section>
 
-      <section id="recall" role="tabpanel" aria-labelledby="tab-recall" hidden>
-        <div class="filters" data-filters>
-          <label>Раздел<select data-section></select></label>
-          <label>Экзаменационный вопрос<select data-exam></select></label>
-          <label>Порядок<select data-order><option value="random">Случайный</option><option value="sequential">По номерам</option></select></label>
+      <section id="recall" class="view" role="tabpanel" aria-labelledby="tab-recall" hidden>
+        <div class="toolbar">
+          <div class="chapter-picker" id="recall-section" data-section role="group" aria-label="Раздел"></div>
+          <div class="chapter-picker" id="recall-exam" data-exam role="group" aria-label="Экзаменационный вопрос"></div>
+          <button class="chip order-chip" type="button" data-order>Порядок: случайно</button>
         </div>
-        <p class="status" id="recall-status" role="status"></p>
-        <div id="recall-content"></div>
+        <p class="summary" id="recall-status" role="status"></p>
         <div class="actions">
-          <button class="button secondary" id="recall-study" type="button">Изучать новые</button>
-          <button class="button secondary" id="recall-repeat" type="button">Повторить изученные</button>
+          <button class="btn alt" id="recall-study" type="button">Изучать новые</button>
+          <button class="btn alt" id="recall-repeat" type="button">Повторить изученные</button>
         </div>
+        <div id="recall-content"></div>
       </section>
 
-      <section id="test" role="tabpanel" aria-labelledby="tab-test" hidden>
-        <div class="filters" data-filters>
-          <label>Раздел<select data-section></select></label>
-          <label>Экзаменационный вопрос<select data-exam></select></label>
-          <label>Порядок<select data-order><option value="random">Случайный</option><option value="sequential">По номерам</option></select></label>
+      <section id="test" class="view" role="tabpanel" aria-labelledby="tab-test" hidden>
+        <div class="toolbar">
+          <div class="chapter-picker" id="test-section" data-section role="group" aria-label="Раздел"></div>
+          <div class="chapter-picker" id="test-exam" data-exam role="group" aria-label="Экзаменационный вопрос"></div>
+          <button class="chip order-chip" type="button" data-order>Порядок: случайно</button>
         </div>
-        <p class="status" id="test-status" role="status"></p>
+        <p class="summary" id="test-status" role="status"></p>
+        <button class="btn alt" id="test-restart" type="button">Перезапустить тест</button>
         <div id="test-content"></div>
-        <button class="button secondary restart" id="test-restart" type="button">Пройти заново</button>
       </section>
 
-      <section id="errors" role="tabpanel" aria-labelledby="tab-errors" hidden>
-        <div class="filters" data-filters>
-          <label>Раздел<select data-section></select></label>
-          <label>Экзаменационный вопрос<select data-exam></select></label>
-          <label>Тип
-            <select id="error-type">
-              <option value="">Все типы</option><option value="test">Тесты</option><option value="recall">Формулировки</option>
-            </select>
-          </label>
-          <label>Режим
-            <select id="error-mode"><option value="list">Список</option><option value="one">По одной</option></select>
-          </label>
+      <section id="errors" class="view" role="tabpanel" aria-labelledby="tab-errors" hidden>
+        <div class="toolbar">
+          <div class="chapter-picker" id="errors-section" data-section role="group" aria-label="Раздел"></div>
+          <div class="chapter-picker" id="errors-exam" data-exam role="group" aria-label="Экзаменационный вопрос"></div>
+          <div class="chapter-picker" id="error-type" role="group" aria-label="Тип ошибки"></div>
+          <div class="chapter-picker" id="error-mode" role="group" aria-label="Режим повторения"></div>
         </div>
-        <p class="status" id="error-status" role="status"></p>
+        <p class="summary" id="error-status" role="status"></p>
         <div id="error-content"></div>
-        <button class="button secondary restart" id="errors-clear" type="button" hidden>Сбросить ошибки</button>
+        <button class="btn alt" id="errors-clear" type="button" hidden>Очистить список ошибок</button>
       </section>
     </main>
 
-    <footer>
+    <footer class="footer">
       <p>Введение в естествознание · v2.0.0</p>
       <p>От авторов. Спасибо, что пользуетесь этим тренажёром!</p>
       <p>Предложения по улучшению можно отправить на <a href="mailto:violenceful@gmail.com">violenceful@gmail.com</a>.</p>
@@ -95,8 +97,8 @@
       <h2 id="clear-title">Сбросить текущие ошибки?</h2>
       <p>История интервальных повторений будет очищена.</p>
       <form method="dialog" class="actions">
-        <button class="button secondary" type="submit" value="cancel" autofocus>Отмена</button>
-        <button class="button" type="submit" value="clear">Сбросить</button>
+        <button class="btn alt" type="submit" value="cancel" autofocus>Отмена</button>
+        <button class="btn" type="submit" value="clear">Сбросить</button>
       </form>
     </div>
   </dialog>

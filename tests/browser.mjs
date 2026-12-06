@@ -33,9 +33,19 @@ async function tab(page, id) {
   assert.equal(await page.locator('#' + id).isVisible(), true);
 }
 
+async function choose(picker, value) {
+  await picker.locator('.chapter-picker-trigger').click();
+  await picker.locator('[role="option"][data-id="' + (value || 'all') + '"]').click();
+}
+
+async function setOrder(page, id, order) {
+  const button = page.locator('#' + id + ' [data-order]');
+  if ((await button.innerText()).includes('случайно') !== (order === 'random')) await button.click();
+}
+
 async function orderAndExam(page, id, order = 'sequential', exam = '1') {
-  await page.locator('#' + id + ' [data-order]').selectOption(order);
-  await page.locator('#' + id + ' [data-exam]').selectOption(exam);
+  await setOrder(page, id, order);
+  await choose(page.locator('#' + id + ' [data-exam]'), exam);
 }
 
 async function selection(page, panel, answer) {
@@ -67,7 +77,7 @@ test('разметка HTML, стили CSS и относительные точ
   walk(sheet, { visit: 'Raw', enter: ({ value }) => errors.push(value) });
   assert.deepEqual(errors, []);
   const targets = [...html.matchAll(/\b(?:src|href)="(\.\/[^"]+)"/g)].map((match) => match[1]);
-  assert.equal(targets.length, 3);
+  assert.equal(targets.length, 7);
   for (const target of targets) await readFile(new URL(target, new URL('../', import.meta.url)));
 });
 
@@ -86,24 +96,24 @@ test('тренажёр в браузере', async (t) => {
     try {
       const page = await profile.newPage();
       const issues = await open(page, server.address + '/vve-trainer/');
-      const link = page.getByRole('link', { name: 'Все тренажёры', exact: true });
-      assert.equal(await link.getAttribute('href'), 'https://violenceful.github.io/MathLab');
+      const link = page.getByRole('link', { name: '← Все тренажёры', exact: true });
+      assert.equal(await link.getAttribute('href'), 'https://violenceful.github.io/MathLab/');
       assert.equal(await page.locator('#authors, #authors-dialog').count(), 0);
       assert.match(await page.locator('footer').innerText(), /v2\.0\.0[\s\S]*От авторов[\s\S]*Спасибо/);
       assert.equal(await page.locator('footer a').getAttribute('href'), 'mailto:violenceful@gmail.com');
       for (const width of [320, 390, 470, 471, 1440]) {
         await page.setViewportSize({ width, height: 844 });
         const [header, title, catalog, theme] = await Promise.all(
-          ['.header', 'h1', '.trainers-link', '#theme'].map((selector) => page.locator(selector).boundingBox()));
+          ['.hdr', 'h1', '.mathlab-home-link', '#theme'].map((selector) => page.locator(selector).boundingBox()));
         assert.ok(Math.abs((header.x + header.width / 2) - (title.x + title.width / 2)) <= 1, String(width));
-        assert.ok(catalog.height >= 44 && catalog.x + catalog.width <= theme.x, String(width));
-        if (width > 470) assert.ok(catalog.x + catalog.width <= title.x, String(width));
+        assert.ok(catalog.height === 40 && catalog.y + catalog.height < header.y, String(width));
+        assert.ok(title.x + title.width <= theme.x, String(width));
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
       }
       await link.focus();
       assert.equal(await link.evaluate((node) => node === document.activeElement), true);
-      await page.route('https://violenceful.github.io/MathLab', (route) => route.fulfill({ body: 'MathLab' }));
-      await Promise.all([page.waitForURL('https://violenceful.github.io/MathLab'), page.keyboard.press('Enter')]);
+      await page.route('https://violenceful.github.io/MathLab/', (route) => route.fulfill({ body: 'MathLab' }));
+      await Promise.all([page.waitForURL('https://violenceful.github.io/MathLab/'), page.keyboard.press('Enter')]);
       assert.deepEqual(issues, []);
       if (evidence) {
         await open(page, server.address + '/');
@@ -118,7 +128,7 @@ test('тренажёр в браузере', async (t) => {
     }
   });
 
-  for (const [width, height] of [[320, 740], [390, 844], [1440, 900]]) {
+  for (const [width, height] of [[320, 740], [390, 844], [550, 844], [1440, 900]]) {
     await t.test(width + '×' + height + ', корень и подкаталог, обе темы, четыре вкладки', async () => {
       const profile = await context({ viewport: { width, height }, colorScheme: 'light', hasTouch: width < 500 });
       try {
@@ -130,8 +140,8 @@ test('тренажёр в браузере', async (t) => {
         for (const theme of ['light', 'dark']) {
           if (theme === 'dark') await page.locator('#theme').click();
           assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
-          assert.equal(await page.locator('html').evaluate((node) => getComputedStyle(node).getPropertyValue('--accent').trim()),
-            theme === 'light' ? '#416d79' : '#4fc3cf');
+          assert.equal(await page.locator('html').evaluate((node) => getComputedStyle(node).getPropertyValue('--acc').trim()),
+            theme === 'light' ? '#0b6f7a' : '#4fc3cf');
           for (const id of ['notes', 'recall', 'test', 'errors']) {
             await tab(page, id);
             assert.equal(await page.locator('.tabs').evaluate((node) => node.getBoundingClientRect().top), initialTop);
@@ -183,12 +193,12 @@ test('тренажёр в браузере', async (t) => {
       }
       const section = page.locator('#notes [data-section]');
       const exam = page.locator('#notes [data-exam]');
-      await exam.selectOption('28');
-      await section.selectOption('Картина мира');
-      assert.equal(await exam.inputValue(), '');
-      const exams = await exam.locator('option').evaluateAll((options) => options.map((option) => option.value));
-      assert.deepEqual(exams, ['', '1', '2']);
-      await section.selectOption('');
+      await choose(exam, '28');
+      await choose(section, 'Картина мира');
+      assert.equal(await exam.locator('[aria-selected="true"]').getAttribute('data-id'), 'all');
+      const exams = await exam.locator('[role=option]').evaluateAll((options) => options.map((option) => option.dataset.id));
+      assert.deepEqual(exams, ['all', '1', '2']);
+      await choose(section, '');
       await page.locator('#notes-search').fill('нитрификации');
       assert.equal(await page.locator('#notes-content article').count(), 1);
       assert.equal(await page.locator('#notes-content article').getAttribute('data-item-id'), 'v14');
@@ -214,12 +224,12 @@ test('тренажёр в браузере', async (t) => {
       const page = await profile.newPage();
       const issues = await open(page, server.address + '/');
       await tab(page, 'test');
-      await page.locator('#test [data-section]').selectOption('Картина мира');
-      assert.equal(await page.locator('#test [data-exam] option').count(), 3);
+      await choose(page.locator('#test [data-section]'), 'Картина мира');
+      assert.equal(await page.locator('#test [data-exam] [role=option]').count(), 3);
       await orderAndExam(page, 'test');
       const first = questionById.get(await itemId(page, 'test'));
       assert.equal(first.id, 'vve_01_01');
-      assert.equal(await page.getByRole('button', { name: 'Проверить', exact: true }).isEnabled(), false);
+      assert.equal(await page.getByRole('button', { name: 'Проверить ответ', exact: true }).isEnabled(), false);
       const key = first.options.find((option) => option.value === first.correct);
       const alternative = first.options.find((option) => option.value !== first.correct);
       await selection(page, 'test', alternative.text);
@@ -228,29 +238,29 @@ test('тренажёр в браузере', async (t) => {
       assert.equal(await page.locator('#test-content .option[aria-pressed=true]').count(), 1);
       assert.deepEqual((await state(page)).errors.test, {});
       await selection(page, 'test', key.text);
-      await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+      await page.getByRole('button', { name: 'Проверить ответ', exact: true }).click();
       await page.locator('#test-content .feedback.correct').waitFor();
       assert.equal(await page.locator('#test-content .option:disabled').count(), 4);
       assert.equal(await page.locator('#test-content .option-note').count(), 4);
       assert.deepEqual((await state(page)).errors.test, {});
-      await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+      await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
 
       const second = questionById.get(await itemId(page, 'test'));
       assert.equal(second.id, 'vve_01_02');
       await selection(page, 'test', second.options.find((option) => option.value !== second.correct).text);
       assert.deepEqual((await state(page)).errors.test, {});
-      await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+      await page.getByRole('button', { name: 'Проверить ответ', exact: true }).click();
       await page.locator('#test-content .feedback.incorrect').waitFor();
       await page.getByText('Связанная теория', { exact: true }).click();
       assert.equal(await page.locator('#test-content details[open] .theory').count(), 1);
-      await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+      await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
       assert.equal((await state(page)).errors.test[second.id].wrong, 1);
       assert.equal(await page.locator('#error-count').innerText(), '1');
       assert.equal(await itemId(page, 'test'), 'vve_01_03');
 
       const third = questionById.get(await itemId(page, 'test'));
       await selection(page, 'test', third.options[0].text);
-      for (let count = 0; count < 8; count++) await page.getByRole('button', { name: 'Пропустить', exact: true }).click();
+      for (let count = 0; count < 8; count++) await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
       await page.getByRole('heading', { name: 'Итоги теста' }).waitFor();
       assert.deepEqual((await page.locator('.stat-list dd').allTextContents()).map((value) => value.replace(/\s/gu, ' ')),
         ['1', '1', '8', '10 % (1 из 10)']);
@@ -259,22 +269,22 @@ test('тренажёр в браузере', async (t) => {
       await page.getByRole('button', { name: 'Повторить ошибки этой сессии' }).click();
       assert.equal(await itemId(page, 'test'), second.id);
       await selection(page, 'test', second.options.find((option) => option.value === second.correct).text);
-      await page.getByRole('button', { name: 'Проверить', exact: true }).click();
-      await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+      await page.getByRole('button', { name: 'Проверить ответ', exact: true }).click();
+      await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
       assert.equal(await page.getByRole('heading', { name: 'Итоги повторения ошибок' }).count(), 1);
       assert.equal((await state(page)).errors.test[second.id].box, 0);
-      await page.getByRole('button', { name: 'Пройти заново', exact: true }).click();
+      await page.getByRole('button', { name: 'Перезапустить тест', exact: true }).click();
       assert.equal(await itemId(page, 'test'), first.id);
 
       const layouts = new Set();
       const firstItems = new Set();
       for (let attempt = 0; attempt < 8; attempt++) {
-        await page.getByRole('button', { name: 'Пройти заново', exact: true }).click();
+        await page.getByRole('button', { name: 'Перезапустить тест', exact: true }).click();
         layouts.add((await page.locator('#test-content .option span:nth-child(2)').allTextContents()).join('|'));
       }
-      await page.locator('#test [data-order]').selectOption('random');
+      await setOrder(page, 'test', 'random');
       for (let attempt = 0; attempt < 8; attempt++) {
-        await page.getByRole('button', { name: 'Пройти заново', exact: true }).click();
+        await page.getByRole('button', { name: 'Перезапустить тест', exact: true }).click();
         firstItems.add(await itemId(page, 'test'));
       }
       assert.ok(layouts.size > 1);
@@ -306,11 +316,11 @@ test('тренажёр в браузере', async (t) => {
         await page.locator('#test-restart').click();
         const position = Number(id.split('_').at(-1));
         for (let count = 1; count < position; count++) {
-          await page.getByRole('button', { name: 'Пропустить', exact: true }).click();
+          await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
         }
         assert.equal(await itemId(page, 'test'), id);
         await selection(page, 'test', key.text);
-        await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+        await page.getByRole('button', { name: 'Проверить ответ', exact: true }).click();
         assert.ok((await page.locator('#test-content .option.correct').innerText()).includes(expected), id);
       }
       assert.deepEqual((await state(page)).errors.test, {});
@@ -342,68 +352,68 @@ test('тренажёр в браузере', async (t) => {
       assert.deepEqual(Object.keys((await state(page)).errors.test), [retainedId]);
       assert.equal(await page.locator('#error-count').innerText(), '2');
       await tab(page, 'recall');
-      await page.locator('#recall [data-section]').selectOption('Картина мира');
-      assert.equal(await page.locator('#recall [data-exam] option').count(), 3);
-      await page.locator('#recall [data-section]').selectOption('');
+      await choose(page.locator('#recall [data-section]'), 'Картина мира');
+      assert.equal(await page.locator('#recall [data-exam] [role=option]').count(), 3);
+      await choose(page.locator('#recall [data-section]'), '');
       await orderAndExam(page, 'recall', 'sequential', '');
       assert.equal(await itemId(page, 'recall'), 'v01');
       await page.locator('#recall-content textarea').fill('Мой письменный ответ');
       await tab(page, 'notes');
       await tab(page, 'recall');
       assert.equal(await page.locator('#recall-content textarea').inputValue(), 'Мой письменный ответ');
-      await page.getByRole('button', { name: 'Пропустить', exact: true }).click();
+      await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
       assert.equal(await itemId(page, 'recall'), 'v02');
       assert.deepEqual(Object.keys((await state(page)).errors.recall), ['v07']);
-      await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+      await page.getByRole('button', { name: 'Проверка', exact: true }).click();
       await page.getByRole('button', { name: 'Не знал', exact: true }).click();
       await page.locator('#recall-content [data-item-id="v03"]').waitFor();
       assert.equal((await state(page)).errors.recall.v02.wrong, 1);
-      await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+      await page.getByRole('button', { name: 'Проверка', exact: true }).click();
       await page.getByRole('button', { name: 'Знал', exact: true }).click();
       await page.locator('#recall-content [data-item-id="v04"]').waitFor();
       await page.getByRole('button', { name: 'Повторить изученные' }).click();
       assert.equal(await itemId(page, 'recall'), 'v03');
-      await page.getByRole('button', { name: 'Пропустить', exact: true }).click();
+      await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
       assert.equal(await itemId(page, 'recall'), 'v07');
-      await page.locator('#recall [data-order]').selectOption('random');
+      await setOrder(page, 'recall', 'random');
       assert.ok(['v03', 'v07'].includes(await itemId(page, 'recall')));
       await tab(page, 'errors');
-      await page.locator('#errors [data-section]').selectOption('Картина мира');
-      assert.equal(await page.locator('#errors [data-exam] option').count(), 3);
-      await page.locator('#errors [data-section]').selectOption('');
-      await page.locator('#error-type').selectOption('recall');
+      await choose(page.locator('#errors [data-section]'), 'Картина мира');
+      assert.equal(await page.locator('#errors [data-exam] [role=option]').count(), 3);
+      await choose(page.locator('#errors [data-section]'), '');
+      await choose(page.locator('#error-type'), 'recall');
       assert.equal(await page.locator('#error-content .error-row').count(), 2);
-      await page.locator('#errors [data-exam]').selectOption('7');
+      await choose(page.locator('#errors [data-exam]'), '7');
       assert.equal(await page.locator('#error-content .error-row').count(), 1);
       await page.getByRole('button', { name: 'Повторить', exact: true }).click();
-      await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+      await page.getByRole('button', { name: 'Проверка', exact: true }).click();
       await page.getByRole('button', { name: 'Знал', exact: true }).click();
       await page.locator('#error-content .feedback.correct').waitFor();
       assert.equal((await state(page)).errors.recall.v07.box, 1);
       await page.getByRole('button', { name: 'Дальше', exact: true }).click();
-      await page.locator('#errors [data-exam]').selectOption('14');
-      await page.locator('#error-type').selectOption('test');
-      await page.locator('#error-mode').selectOption('one');
+      await choose(page.locator('#errors [data-exam]'), '14');
+      await choose(page.locator('#error-type'), 'test');
+      await choose(page.locator('#error-mode'), 'one');
       const question = questionById.get(retainedId);
       for (const [index, days] of [1, 3, 7, 0].entries()) {
-        await page.getByRole('button', { name: 'Начать повторение (1)', exact: true }).click();
+        await page.getByRole('button', { name: 'Повторить сейчас (1)', exact: true }).click();
         assert.equal(await itemId(page, 'error'), retainedId);
         await selection(page, 'error', question.options.find((option) => option.value === question.correct).text);
         assert.equal((await state(page)).errors.test[retainedId].box, index);
-        await page.getByRole('button', { name: 'Проверить', exact: true }).click();
-        await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+        await page.getByRole('button', { name: 'Проверить ответ', exact: true }).click();
+        await page.getByRole('button', { name: 'Следующий вопрос', exact: true }).click();
         const current = (await state(page)).errors.test[retainedId];
         if (days) {
           assert.equal(current.box, index + 1);
-          assert.equal(await page.getByRole('button', { name: 'Начать повторение (0)', exact: true }).isEnabled(), false);
+          assert.equal(await page.getByRole('button', { name: 'Повторить сейчас (0)', exact: true }).isEnabled(), false);
           if (index === 0) {
             await screenshot(page, name + '-interval-390-dark.png');
             await page.reload();
             await page.locator('#notes-content article').first().waitFor();
             await tab(page, 'errors');
-            await page.locator('#errors [data-exam]').selectOption('14');
-            await page.locator('#error-type').selectOption('test');
-            await page.locator('#error-mode').selectOption('one');
+            await choose(page.locator('#errors [data-exam]'), '14');
+            await choose(page.locator('#error-type'), 'test');
+            await choose(page.locator('#error-mode'), 'one');
             assert.equal((await state(page)).errors.test[retainedId].due, current.due);
           }
           await page.clock.fastForward(days * DAY + 1000);

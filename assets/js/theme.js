@@ -14,7 +14,7 @@
     root.dataset.theme = dark ? 'dark' : 'light';
     const button = document.getElementById('theme');
     if (!button) return;
-    button.textContent = dark ? '☀' : '☾';
+    button.textContent = dark ? '☀️' : '🌙';
     button.setAttribute('aria-label', dark ? 'Включить светлую тему' : 'Включить тёмную тему');
     button.title = button.getAttribute('aria-label');
   }

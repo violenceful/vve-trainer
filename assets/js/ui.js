@@ -10,7 +10,7 @@ export function element(tag, className = '', text) {
 }
 
 export function button(text, action, secondary = false) {
-  const node = element('button', secondary ? 'button secondary' : 'button', text);
+  const node = element('button', secondary ? 'btn alt' : 'btn', text);
   node.type = 'button';
   node.addEventListener('click', action);
   return node;
@@ -23,38 +23,61 @@ export function details(label, ...content) {
 }
 
 export function questionCard(card, title, id = card.id) {
-  const node = element('article', 'card');
+  const node = element('article', 'exercise');
   node.dataset.itemId = id;
-  node.append(element('p', 'meta', card.sectionTitle + ' · Вопрос ' + card.exam),
-    element('h2', '', title));
+  const question = element('div', 'q');
+  question.append(element('small', '', card.sectionTitle + ' · Вопрос ' + card.exam),
+    element('h3', '', title));
+  node.append(question);
   return node;
 }
 
+export function picker(host, allLabel, items, onChange, selectedId) {
+  function labelTrigger() {
+    host.querySelector('.chapter-picker-trigger').setAttribute('aria-label',
+      host.getAttribute('aria-label') + ' — ' + host.querySelector('.chapter-current').textContent);
+  }
+  const control = window.MathLabChapterPicker.attach({
+    element: host, allLabel, sections: items, selectedId, onChange(value) {
+      labelTrigger();
+      onChange(value);
+    }
+  });
+  labelTrigger();
+  return control;
+}
+
 export function bindFilters(panel, onChange) {
-  const section = panel.querySelector('[data-section]');
-  const exam = panel.querySelector('[data-exam]');
+  const sectionHost = panel.querySelector('[data-section]');
+  const examHost = panel.querySelector('[data-exam]');
   const order = panel.querySelector('[data-order]');
-  section.replaceChildren(new Option('Все разделы', ''),
-    ...sections.map((entry) => new Option(entry.title, entry.short)));
+  let exam;
+  let random = true;
+  const section = picker(sectionHost, 'Все разделы',
+    sections.map((entry) => ({ id: entry.short, title: entry.title })), () => {
+      updateExams();
+      onChange();
+    });
 
   function updateExams() {
-    const previous = exam.value;
-    const available = cards.filter((card) => !section.value || card.section === section.value);
-    exam.replaceChildren(new Option('Все вопросы', ''),
-      ...available.map((card) => new Option('№ ' + card.exam + ' · ' + examTitles[card.exam], card.exam)));
-    if (available.some((card) => String(card.exam) === previous)) exam.value = previous;
+    const previous = exam?.getValue();
+    exam?.destroy();
+    const active = section.getValue();
+    const available = cards.filter((card) => !active || card.section === active);
+    exam = picker(examHost, 'Все вопросы', available.map((card) => ({
+      id: String(card.exam), title: '№ ' + card.exam + ' · ' + examTitles[card.exam]
+    })), onChange, previous);
   }
   updateExams();
-  section.addEventListener('change', () => {
-    updateExams();
+  order?.addEventListener('click', () => {
+    random = !random;
+    order.textContent = random ? 'Порядок: случайно' : 'Порядок: по порядку';
     onChange();
   });
-  exam.addEventListener('change', onChange);
-  order?.addEventListener('change', onChange);
   return {
-    matches: (card) => (!section.value || section.value === card.section)
-      && (!exam.value || Number(exam.value) === card.exam),
-    get random() { return order?.value === 'random'; }
+    matches: (card) => (!section.getValue() || section.getValue() === card.section)
+      && (!exam.getValue() || Number(exam.getValue()) === card.exam),
+    get random() { return random; }
   };
 }
 
@@ -62,14 +85,12 @@ export function bindTabs(onOpen) {
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   function activate(tab) {
     if (tab.getAttribute('aria-selected') === 'true') return;
-    const start = tabs[0].parentElement.offsetTop;
     for (const candidate of tabs) {
       const active = candidate === tab;
       candidate.setAttribute('aria-selected', String(active));
       candidate.tabIndex = active ? 0 : -1;
       byId(candidate.getAttribute('aria-controls')).hidden = !active;
     }
-    if (window.scrollY > start) window.scrollTo(0, start);
     onOpen(tab.getAttribute('aria-controls'));
   }
   tabs.forEach((tab, index) => {

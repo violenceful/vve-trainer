@@ -1,7 +1,7 @@
 import { choiceAnswer, writtenAnswer } from './answer.js';
 import { cardById, questionById, shuffle } from './catalog.js';
 import { DAY, gradeReview } from './review.js';
-import { bindFilters, button, byId, element, questionCard } from './ui.js';
+import { bindFilters, button, byId, element, picker, questionCard } from './ui.js';
 
 function timeLabel(due, now) {
   const remaining = due - now;
@@ -13,8 +13,9 @@ function timeLabel(due, now) {
 export function initErrors(progress, refreshBadge) {
   const status = byId('error-status');
   const content = byId('error-content');
-  const mode = byId('error-mode');
-  const type = byId('error-type');
+  const mode = picker(byId('error-mode'), 'Список', [{ id: 'one', title: 'По одной' }], reset);
+  const type = picker(byId('error-type'), 'Все типы',
+    [{ id: 'test', title: 'Тесты' }, { id: 'recall', title: 'Формулировки' }], reset);
   const clear = byId('errors-clear');
   const confirm = byId('clear-dialog');
   let reviewing = false;
@@ -87,37 +88,39 @@ export function initErrors(progress, refreshBadge) {
 
   function render() {
     const all = entries();
-    const filtered = all.filter((entry) => (!type.value || type.value === entry.kind) && filter.matches(entry.card));
+    const activeType = type.getValue();
+    const filtered = all.filter((entry) => (!activeType || activeType === entry.kind) && filter.matches(entry.card));
     const now = Date.now();
     const due = filtered.filter((entry) => entry.record.due <= now);
     clear.hidden = Object.values(progress.errors).every((group) => Object.keys(group).length === 0);
     status.textContent = completed + (filtered.length ? 'Записей: ' + filtered.length + ' · К повторению сейчас: ' + due.length + '.'
       : all.length ? 'По выбранным фильтрам ошибок нет.' : 'Ошибок пока нет.');
-    if (mode.value === 'one') {
-      const start = button('Начать повторение (' + due.length + ')', () => {
+    const start = button('Повторить сейчас (' + due.length + ')', () => {
         completed = '';
         session = shuffle(due);
         index = 0;
         renderOne();
-      });
-      start.disabled = !due.length;
-      const block = element('div', 'actions');
-      block.append(start);
+    });
+    start.disabled = !due.length;
+    if (mode.getValue() === 'one') {
       if (filtered.length && !due.length) {
-        content.replaceChildren(element('p', 'card', 'Ближайшее повторение. ' + timeLabel(filtered[0].record.due, now) + '.'), block);
-      } else content.replaceChildren(block);
+        content.replaceChildren(start, element('p', 'summary upcoming', 'Ближайшее повторение. ' + timeLabel(filtered[0].record.due, now) + '.'));
+      } else content.replaceChildren(start);
       return;
     }
     const rows = filtered.map((entry) => {
-      const row = element('article', 'card error-row');
+      const row = element('article', 'mrow error-row');
       row.dataset.itemId = entry.item.id;
-      row.append(element('p', 'meta', (entry.kind === 'test' ? 'Тест' : 'Формулировка')
-        + ' · Вопрос ' + entry.card.exam), element('h2', '', entry.title),
-      element('p', 'hint', 'Ошибок: ' + entry.record.wrong + ' · ' + timeLabel(entry.record.due, now)));
-      if (entry.record.due <= now) row.append(button('Повторить', () => showReview(entry, reset), true));
+      const title = element('div', 'mrow-t', entry.title);
+      title.append(element('small', '', (entry.kind === 'test' ? 'Тест' : 'Формулировка')
+        + ' · Вопрос ' + entry.card.exam + ' · Ошибок: ' + entry.record.wrong));
+      if (entry.record.due <= now) title.append(button('Повторить', () => showReview(entry, reset), true));
+      row.append(title, element('span', 'mrow-s', timeLabel(entry.record.due, now)));
       return row;
     });
-    content.replaceChildren(...rows);
+    const list = element('div', 'mlist');
+    list.append(...rows);
+    content.replaceChildren(start, list);
   }
 
   clear.addEventListener('click', () => {
@@ -133,8 +136,6 @@ export function initErrors(progress, refreshBadge) {
     refreshBadge();
     reset();
   });
-  type.addEventListener('change', reset);
-  mode.addEventListener('change', reset);
   render();
   return {
     entries,

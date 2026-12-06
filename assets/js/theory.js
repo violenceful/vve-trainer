@@ -31,7 +31,7 @@ function decorateText(root, pattern, tag, className = '') {
 }
 
 export function theoryBody(card, terms = []) {
-  const body = element('div', 'theory');
+  const body = element('div', 'card-b theory');
   body.append(templates.get(card.id).content.cloneNode(true));
   for (const paragraph of body.querySelectorAll('p')) {
     const text = paragraph.textContent;
@@ -105,11 +105,13 @@ export function initNotes() {
     for (const section of sections) {
       const items = matches.filter((card) => card.section === section.short);
       if (!items.length) continue;
-      groups.push(element('h2', 'section-title', section.title));
+      const header = element('header', 'sec');
+      header.append(element('h2', 'sec-h', section.title));
+      groups.push(header);
       for (const card of items) {
         const node = element('article', 'card');
         node.dataset.itemId = card.id;
-        const title = element('h3', '', card.title);
+        const title = element('h3', 'card-t', card.title);
         if (terms.length) highlight(title, terms);
         node.append(title, theoryBody(card, terms));
         const sources = sourceDetails('card', card);

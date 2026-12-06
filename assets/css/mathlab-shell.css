@@ -1,0 +1,41 @@
+/* MathLab shared navigation shell used above each trainer header. */
+.mathlab-backbar {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+}
+
+.mathlab-home-link {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 13px;
+  border: 1px solid var(--line, #d5dfe6);
+  border-radius: 12px;
+  background: var(--surf, #ffffff);
+  color: var(--acc, #0b6f7a);
+  font: 650 14px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  text-decoration: none;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.mathlab-home-link:hover {
+  border-color: var(--acc, #0b6f7a);
+  background: var(--tag-bg, #e5eef2);
+}
+
+.mathlab-home-link:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--acc, #0b6f7a) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.mathlab-backbar-label {
+  color: var(--mute, #5b6f7e);
+  font: 650 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}

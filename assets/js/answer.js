@@ -4,7 +4,7 @@ import { button, details, element } from './ui.js';
 
 export function choiceAnswer(question, { onGrade, onNext, canSkip = false }) {
   const root = element('div');
-  const options = element('div', 'options');
+  const options = element('div', 'opts');
   options.setAttribute('role', 'group');
   options.setAttribute('aria-label', 'Варианты ответа');
   const controls = element('div', 'actions');
@@ -21,19 +21,23 @@ export function choiceAnswer(question, { onGrade, onNext, canSkip = false }) {
   let checked = false;
   const shuffled = shuffle(question.options);
   const buttons = shuffled.map((option, index) => {
-    const choice = element('button', 'option');
+    const choice = element('button', 'opt option');
     choice.type = 'button';
     choice.setAttribute('aria-pressed', 'false');
-    choice.append(element('span', 'option-label', 'АБВГ'[index]), element('span', '', option.text));
+    choice.append(element('span', 'opt-l', 'АБВГ'[index]), element('span', 'opt-t', option.text));
     choice.addEventListener('click', () => {
       if (checked) return;
       selected = option.value;
-      buttons.forEach((node, at) => node.setAttribute('aria-pressed', String(shuffled[at].value === selected)));
+      buttons.forEach((node, at) => {
+        const active = shuffled[at].value === selected;
+        node.setAttribute('aria-pressed', String(active));
+        node.classList.toggle('selected', active);
+      });
       check.disabled = false;
     });
     return choice;
   });
-  const check = button('Проверить', async () => {
+  const check = button('Проверить ответ', async () => {
     if (selected === null || checked) return;
     checked = true;
     check.disabled = true;
@@ -43,8 +47,8 @@ export function choiceAnswer(question, { onGrade, onNext, canSkip = false }) {
       const value = shuffled[index].value;
       node.disabled = true;
       const isKey = value === question.correct;
-      if (isKey) node.classList.add('correct');
-      else if (value === selected) node.classList.add('incorrect');
+      if (isKey) node.classList.add('ok', 'correct');
+      else if (value === selected) node.classList.add('bad', 'incorrect');
       const label = isKey ? 'Правильный вариант. ' : value === selected ? 'Ваш вариант. ' : '';
       node.lastElementChild.append(element('span', 'option-note', label
         + (isKey ? question.explanation : question.wrong_explanations[value])));
@@ -54,7 +58,8 @@ export function choiceAnswer(question, { onGrade, onNext, canSkip = false }) {
     feedback.hidden = false;
     related.hidden = false;
     testSources.hidden = false;
-    next.textContent = 'Дальше';
+    next.textContent = 'Следующий вопрос';
+    next.removeAttribute('title');
     const result = await onGrade(correct);
     if (result) feedback.append(element('p', '', result));
     check.hidden = true;
@@ -63,11 +68,12 @@ export function choiceAnswer(question, { onGrade, onNext, canSkip = false }) {
     if (root.isConnected && root.getClientRects().length) next.focus({ preventScroll: true });
   });
   check.disabled = true;
-  const next = button(canSkip ? 'Пропустить' : 'Дальше', () => onNext(checked), true);
+  const next = button('Следующий вопрос', () => onNext(checked));
+  if (canSkip) next.title = 'Перейти без проверки';
   next.hidden = !canSkip;
   options.append(...buttons);
-  controls.append(check, next);
-  root.append(options, controls, feedback, related, testSources);
+  controls.append(next);
+  root.append(options, check, feedback, related, testSources, controls);
   return root;
 }
 
@@ -82,7 +88,7 @@ export function writtenAnswer(card, { onGrade, onSkip }) {
   compare.append(element('h3', '', 'Эталонная формулировка'), theoryBody(card));
   const sources = sourceDetails('card', card);
   if (sources) compare.append(sources);
-  const rate = element('div', 'actions');
+  const rate = element('div', 'row2');
   let graded = false;
   async function grade(correct) {
     if (graded) return;
@@ -93,14 +99,13 @@ export function writtenAnswer(card, { onGrade, onSkip }) {
   }
   rate.append(button('Знал', () => grade(true)), button('Не знал', () => grade(false), true));
   compare.append(rate);
-  const reveal = button('Показать ответ', () => {
+  const reveal = button('Проверка', () => {
     input.readOnly = true;
     reveal.hidden = true;
     compare.hidden = false;
   });
-  const skip = onSkip ? button('Пропустить', onSkip, true) : null;
-  controls.append(reveal);
+  const skip = onSkip ? button('Следующий вопрос', onSkip, true) : null;
   if (skip) controls.append(skip);
-  root.append(input, controls, compare);
+  root.append(input, reveal, compare, controls);
   return root;
 }

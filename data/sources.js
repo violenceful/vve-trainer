@@ -83,7 +83,7 @@ export const sources = [
   },
   {
     "key": "NC",
-    "label": "Cowan et al., Annual Review of Nuclear and Particle Science 69, 2019",
+    "label": "Anna Frebel, From Nuclei to the Cosmos: Tracing Heavy-Element Production with the Oldest Stars, Annual Review of Nuclear and Particle Science 68, 237–269, 2018",
     "urls": [
       "https://doi.org/10.1146/annurev-nucl-101917-021141"
     ],
@@ -475,7 +475,7 @@ export const sources = [
   },
   {
     "key": "SP",
-    "label": "Prantzos, Physics Reports 333–334, 395–417, 2000",
+    "label": "Vangioni-Flam, Cassé, Audouze, Lithium–beryllium–boron: origin and evolution, Physics Reports 333–334, 365–387, 2000",
     "urls": [
       "https://www.sciencedirect.com/science/article/pii/S0370157300000302"
     ],

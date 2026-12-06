@@ -109,11 +109,16 @@ const archiveByPolicy = pack.operations.tests.filter((op) => op.progress.policy 
 assert.equal(archiveIds.length, 75);
 assert.deepEqual([...new Set(archiveIds)].sort(), archiveByPolicy.sort());
 const references = (operations) => Object.fromEntries(operations.map((op) => [op.target.id, op.source_refs]));
+// VE-R001 bibliography: keep the approved links and identify their actual publications.
+const bibliography = {
+  NC: 'Anna Frebel, From Nuclei to the Cosmos: Tracing Heavy-Element Production with the Oldest Stars, Annual Review of Nuclear and Particle Science 68, 237–269, 2018',
+  SP: 'Vangioni-Flam, Cassé, Audouze, Lithium–beryllium–boron: origin and evolution, Physics Reports 333–334, 365–387, 2000'
+};
 const exportsByFile = {
   'theory.js': { sections, examTitles },
   'tests.js': { banks },
   'sources.js': {
-    sources: pack.sources,
+    sources: pack.sources.map((source) => ({ ...source, label: bibliography[source.key] ?? source.label })),
     theorySources: references(pack.operations.theory),
     testSources: references(pack.operations.tests)
   },
