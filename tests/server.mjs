@@ -5,8 +5,9 @@ import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
-const routes = /^(?:index\.html|assets\/(?:js|css)\/[a-z-]+\.(?:js|css)|data\/[a-z-]+\.js)$/;
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
+  '.ico': 'image/x-icon', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const routes = /^(?:index\.html|favicon\.ico|manifest\.webmanifest|assets\/(?:js|css)\/[a-z-]+\.(?:js|css)|assets\/icons\/[a-z0-9-]+\.(?:svg|png)|data\/[a-z-]+\.js)$/;
 export function serve(port = 0) {
   const server = createServer(async (req, res) => {
     let path;

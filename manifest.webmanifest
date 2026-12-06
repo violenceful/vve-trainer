@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "Введение в естествознание",
+  "short_name": "Естествознание",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#416d79",
+  "background_color": "#f2f5f7",
+  "icons": [
+    { "src": "./assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -47,7 +47,7 @@ textarea:focus{outline:3px solid var(--acc);outline-offset:2px}
 .mrow-t{flex:1 1 auto;min-width:0}
 .mrow-t small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
 .mrow-s{flex:0 0 auto;color:var(--mute);font-size:13px;white-space:nowrap}
-.footer{color:var(--mute);font-size:11px;text-align:center;padding:17px 4px 0}
+.footer{color:var(--mute);font-size:14px;text-align:center;padding:17px 4px 0}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 @media(max-width:380px){
   .hdr h1{font-size:19px}

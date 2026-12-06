@@ -106,7 +106,7 @@ test('разметка HTML, стили CSS и относительные точ
   walk(sheet, { visit: 'Raw', enter: ({ value }) => errors.push(value) });
   assert.deepEqual(errors, []);
   const targets = [...html.matchAll(/\b(?:src|href)="(\.\/[^"]+)"/g)].map((match) => match[1]);
-  assert.equal(targets.length, 7);
+  assert.equal(targets.length, 11);
   for (const target of targets) await readFile(new URL(target, new URL('../', import.meta.url)));
 });
 
@@ -120,6 +120,51 @@ test('тренажёр в браузере', async (t) => {
   t.diagnostic(name + ' ' + engine + ', headless, ' + process.platform);
   const context = (options = {}) => browser.newContext({ viewport: { width: 1440, height: 900 }, ...options });
 
+  await t.test('иконки и веб-манифест в корне и подкаталоге', async () => {
+    const profile = await context();
+    try {
+      const page = await profile.newPage();
+      for (const prefix of ['/', '/vve-trainer/']) {
+        const issues = await open(page, server.address + prefix);
+        const entries = await page.locator('link[rel="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]')
+          .evaluateAll((links) => links.map((link) => [link.getAttribute('href'), link.href]));
+        assert.deepEqual(entries.map(([relative]) => relative),
+          ['./favicon.ico', './assets/icons/atom.svg', './assets/icons/apple-touch-icon.png', './manifest.webmanifest']);
+        for (const [, url] of entries) {
+          assert.ok(url.startsWith(server.address + prefix));
+          assert.equal((await page.request.get(url)).status(), 200);
+        }
+        const manifestUrl = entries.at(-1)[1];
+        const manifestResponse = await page.request.get(manifestUrl);
+        assert.match(manifestResponse.headers()['content-type'], /^application\/manifest\+json/);
+        const manifest = await manifestResponse.json();
+        assert.equal(new URL(manifest.start_url, manifestUrl).href, server.address + prefix);
+        assert.equal(new URL(manifest.scope, manifestUrl).href, server.address + prefix);
+        const images = [[entries[2][1], 180], ...manifest.icons.map((icon) =>
+          [new URL(icon.src, manifestUrl).href, Number(icon.sizes.split('x')[0])])];
+        assert.deepEqual(images.map(([, size]) => size), [180, 192, 512]);
+        for (const [url, size] of images) {
+          const result = await page.request.get(url);
+          assert.equal(result.status(), 200);
+          assert.match(result.headers()['content-type'], /^image\/png/);
+          const bytes = await result.body();
+          assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [size, size]);
+        }
+        const ico = await (await page.request.get(entries[0][1])).body();
+        assert.deepEqual([ico.readUInt16LE(0), ico.readUInt16LE(2), ico.readUInt16LE(4)], [0, 1, 3]);
+        for (const [index, size] of [16, 32, 48].entries()) {
+          const entry = 6 + 16 * index;
+          assert.deepEqual([ico[entry], ico[entry + 1]], [size, size]);
+          const png = ico.readUInt32LE(entry + 12);
+          assert.deepEqual([ico.readUInt32BE(png + 16), ico.readUInt32BE(png + 20)], [size, size]);
+        }
+        assert.deepEqual(issues, []);
+      }
+    } finally {
+      await profile.close();
+    }
+  });
+
   await t.test('ссылка на каталог, компактный подвал и центрирование заголовка', async () => {
     const profile = await context();
     try {
@@ -129,6 +174,11 @@ test('тренажёр в браузере', async (t) => {
       assert.equal(await link.getAttribute('href'), 'https://violenceful.github.io/MathLab/');
       assert.equal(await page.locator('#authors, #authors-dialog').count(), 0);
       assert.equal(await page.locator('footer').innerText(), 'Введение в естествознание · v2.0.0');
+      assert.deepEqual(await page.locator('footer').evaluate((node) => {
+        const css = getComputedStyle(node);
+        return [css.fontSize, css.textAlign, css.fontWeight,
+          css.color === getComputedStyle(document.getElementById('notes-status')).color];
+      }), ['14px', 'center', '400', true]);
       assert.equal(await page.locator('.mathlab-backbar').innerText(), '← Все тренажёры');
       for (const width of [320, 390, 470, 471, 1440]) {
         await page.setViewportSize({ width, height: 844 });
