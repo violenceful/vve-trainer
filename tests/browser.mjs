@@ -1,0 +1,388 @@
+import assert from 'node:assert/strict';
+import { mkdir, readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { questions, questionById } from '../assets/js/catalog.js';
+import { ARCHIVE_KEY, ERRORS_KEY, LEGACY_ERRORS_KEY, RECALL_KEY } from '../assets/js/progress.js';
+import { DAY } from '../assets/js/review.js';
+import { archiveIds } from '../data/revision.js';
+import { serve } from './server.mjs';
+
+const require = process.env.VVE_QA_PACKAGE_DIR
+  ? createRequire(join(resolve(process.env.VVE_QA_PACKAGE_DIR), 'package.json'))
+  : createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+const executablePath = process.env.VVE_BROWSER;
+const evidence = process.env.VVE_EVIDENCE;
+const itemSelector = (id) => '#' + id + '-content [data-item-id]';
+
+async function open(page, url) {
+  const issues = [];
+  page.on('pageerror', (error) => issues.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') issues.push(message.text()); });
+  page.on('response', (response) => { if (response.status() >= 400) issues.push(response.status() + ' ' + response.url()); });
+  await page.goto(url);
+  await page.locator('#notes-content article').first().waitFor();
+  return issues;
+}
+
+async function tab(page, id) {
+  await page.locator('#tab-' + id).click();
+  assert.equal(await page.locator('#tab-' + id).getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#' + id).isVisible(), true);
+}
+
+async function orderAndExam(page, id, order = 'sequential', exam = '1') {
+  await page.locator('#' + id + ' [data-order]').selectOption(order);
+  await page.locator('#' + id + ' [data-exam]').selectOption(exam);
+}
+
+async function selection(page, panel, answer) {
+  await page.locator('#' + panel + '-content .option')
+    .filter({ has: page.getByText(answer, { exact: true }) }).click();
+}
+
+async function screenshot(page, file) {
+  if (!evidence) return;
+  await mkdir(evidence, { recursive: true });
+  await page.screenshot({ path: join(evidence, file), animations: 'disabled' });
+}
+
+const state = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), ERRORS_KEY);
+const itemId = (page, panel) => page.locator(itemSelector(panel)).first().getAttribute('data-item-id');
+
+test('разметка HTML, стили CSS и относительные точки входа', async () => {
+  const { HtmlValidate } = require('html-validate');
+  const { parse, walk } = require('css-tree');
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const markup = await new HtmlValidate({
+    extends: ['html-validate:recommended'],
+    rules: { 'no-inline-style': 'error' }
+  }).validateString(html);
+  assert.ok(markup.valid, JSON.stringify(markup.results[0]?.messages, null, 2));
+  const errors = [];
+  const css = await readFile(new URL('../assets/css/trainer.css', import.meta.url), 'utf8');
+  const sheet = parse(css, { parseCustomProperty: true, onParseError: (error) => errors.push(error.message) });
+  walk(sheet, { visit: 'Raw', enter: ({ value }) => errors.push(value) });
+  assert.deepEqual(errors, []);
+  const targets = [...html.matchAll(/\b(?:src|href)="(\.\/[^"]+)"/g)].map((match) => match[1]);
+  assert.equal(targets.length, 3);
+  for (const target of targets) await readFile(new URL(target, new URL('../', import.meta.url)));
+});
+
+test('тренажёр в браузере', async (t) => {
+  const server = await serve();
+  t.after(() => server.close());
+  const browser = await chromium.launch({ executablePath });
+  t.after(async () => browser.close());
+  const engine = browser.version();
+  const name = executablePath?.toLowerCase().includes('msedge') ? 'edge' : 'chrome';
+  t.diagnostic(name + ' ' + engine + ', headless, ' + process.platform);
+  const context = (options = {}) => browser.newContext({ viewport: { width: 1440, height: 900 }, ...options });
+
+  for (const [width, height] of [[320, 740], [390, 844], [1440, 900]]) {
+    await t.test(width + '×' + height + ', корень и подкаталог, обе темы, четыре вкладки', async () => {
+      const profile = await context({ viewport: { width, height }, colorScheme: 'light', hasTouch: width < 500 });
+      try {
+        const page = await profile.newPage();
+        const path = width === 1440 ? '/' : '/vve-trainer/';
+        const issues = await open(page, server.address + path);
+        assert.equal(await page.locator('h1').innerText(), 'Введение в естествознание');
+        await page.locator('#authors').click();
+        assert.equal(await page.locator('#authors-dialog a').getAttribute('href'), 'mailto:violenceful@gmail.com');
+        await page.getByRole('button', { name: 'Закрыть' }).click();
+        const initialTop = await page.locator('.tabs').evaluate((node) => node.getBoundingClientRect().top);
+        for (const theme of ['light', 'dark']) {
+          if (theme === 'dark') await page.locator('#theme').click();
+          assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+          assert.equal(await page.locator('html').evaluate((node) => getComputedStyle(node).getPropertyValue('--accent').trim()),
+            theme === 'light' ? '#416d79' : '#4fc3cf');
+          for (const id of ['notes', 'recall', 'test', 'errors']) {
+            await tab(page, id);
+            assert.equal(await page.locator('.tabs').evaluate((node) => node.getBoundingClientRect().top), initialTop);
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
+            assert.equal(await page.evaluate(() => [...document.querySelectorAll('button:not([hidden]),input,select')]
+              .filter((node) => node.getClientRects().length)
+              .every((node) => node.getBoundingClientRect().width <= document.documentElement.clientWidth)), true);
+          }
+          if ((width === 320 && theme === 'light') || (width === 1440 && theme === 'light')) {
+            await tab(page, 'notes');
+            await screenshot(page, name + '-notes-' + width + '-light.png');
+          }
+          if (width === 390 && theme === 'dark') {
+            await tab(page, 'test');
+            await orderAndExam(page, 'test');
+            await screenshot(page, name + '-test-390-dark.png');
+          }
+        }
+        await page.reload();
+        await page.locator('#notes-content article').first().waitFor();
+        assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+        assert.deepEqual(issues, []);
+      } finally {
+        await profile.close();
+      }
+    });
+  }
+
+  await t.test('конспект, связанные фильтры, поиск, исходный текст и ссылки', async () => {
+    const profile = await context();
+    try {
+      const page = await profile.newPage();
+      const issues = await open(page, server.address + '/vve-trainer/');
+      assert.equal(await page.locator('#notes-content article').count(), 28);
+      const duplicated = await page.evaluate(() => {
+        const ids = [...document.querySelectorAll('[id]')].map((node) => node.id);
+        return ids.filter((id, index) => ids.indexOf(id) !== index);
+      });
+      assert.deepEqual(duplicated, []);
+      const approved = await import('../data/theory.js');
+      const models = approved.sections.flatMap((section) => section.items);
+      for (const card of models) {
+        const expected = await page.evaluate((html) => {
+          const part = document.createElement('template');
+          part.innerHTML = html;
+          return part.content.textContent;
+        }, card.html);
+        assert.equal(await page.locator('#notes-content [data-item-id="' + card.id + '"] .theory').textContent(), expected, card.id);
+      }
+      const section = page.locator('#notes [data-section]');
+      const exam = page.locator('#notes [data-exam]');
+      await exam.selectOption('28');
+      await section.selectOption('Картина мира');
+      assert.equal(await exam.inputValue(), '');
+      const exams = await exam.locator('option').evaluateAll((options) => options.map((option) => option.value));
+      assert.deepEqual(exams, ['', '1', '2']);
+      await section.selectOption('');
+      await page.locator('#notes-search').fill('нитрификации');
+      assert.equal(await page.locator('#notes-content article').count(), 1);
+      assert.equal(await page.locator('#notes-content article').getAttribute('data-item-id'), 'v14');
+      assert.ok(await page.locator('#notes-content mark').count());
+      assert.equal(await page.locator('#notes-content .equation').count(), 1);
+      await page.locator('#notes-content').getByText('Научные источники', { exact: true }).click();
+      assert.ok((await page.locator('#notes article details[open] a').count()) >= 1);
+      assert.ok((await page.locator('#notes article details[open] a').first().getAttribute('href')).startsWith('https://'));
+      await screenshot(page, name + '-sources-1440-light.png');
+      await page.locator('#notes-search').fill('[пусто?');
+      assert.equal(await page.locator('#notes-content article').count(), 0);
+      await page.locator('#notes-search').fill('');
+      assert.equal(await page.locator('#notes-content article').count(), 28);
+      assert.deepEqual(issues, []);
+    } finally {
+      await profile.close();
+    }
+  });
+
+  await t.test('тест, смена выбора и вкладки, проверка, пропуск, итог и повторение', async () => {
+    const profile = await context();
+    try {
+      const page = await profile.newPage();
+      const issues = await open(page, server.address + '/');
+      await tab(page, 'test');
+      await page.locator('#test [data-section]').selectOption('Картина мира');
+      assert.equal(await page.locator('#test [data-exam] option').count(), 3);
+      await orderAndExam(page, 'test');
+      const first = questionById.get(await itemId(page, 'test'));
+      assert.equal(first.id, 'vve_01_01');
+      assert.equal(await page.getByRole('button', { name: 'Проверить', exact: true }).isEnabled(), false);
+      const key = first.options.find((option) => option.value === first.correct);
+      const alternative = first.options.find((option) => option.value !== first.correct);
+      await selection(page, 'test', alternative.text);
+      await tab(page, 'notes');
+      await tab(page, 'test');
+      assert.equal(await page.locator('#test-content .option[aria-pressed=true]').count(), 1);
+      assert.deepEqual((await state(page)).errors.test, {});
+      await selection(page, 'test', key.text);
+      await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+      await page.locator('#test-content .feedback.correct').waitFor();
+      assert.equal(await page.locator('#test-content .option:disabled').count(), 4);
+      assert.equal(await page.locator('#test-content .option-note').count(), 4);
+      assert.deepEqual((await state(page)).errors.test, {});
+      await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+
+      const second = questionById.get(await itemId(page, 'test'));
+      assert.equal(second.id, 'vve_01_02');
+      await selection(page, 'test', second.options.find((option) => option.value !== second.correct).text);
+      assert.deepEqual((await state(page)).errors.test, {});
+      await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+      await page.locator('#test-content .feedback.incorrect').waitFor();
+      await page.getByText('Связанная теория', { exact: true }).click();
+      assert.equal(await page.locator('#test-content details[open] .theory').count(), 1);
+      await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+      assert.equal((await state(page)).errors.test[second.id].wrong, 1);
+      assert.equal(await page.locator('#error-count').innerText(), '1');
+      assert.equal(await itemId(page, 'test'), 'vve_01_03');
+
+      const third = questionById.get(await itemId(page, 'test'));
+      await selection(page, 'test', third.options[0].text);
+      for (let count = 0; count < 8; count++) await page.getByRole('button', { name: 'Пропустить', exact: true }).click();
+      await page.getByRole('heading', { name: 'Итоги теста' }).waitFor();
+      assert.deepEqual((await page.locator('.stat-list dd').allTextContents()).map((value) => value.replace(/\s/gu, ' ')),
+        ['1', '1', '8', '10 % (1 из 10)']);
+      assert.deepEqual(Object.keys((await state(page)).errors.test), [second.id]);
+      await screenshot(page, name + '-test-result-1440-light.png');
+      await page.getByRole('button', { name: 'Повторить ошибки этой сессии' }).click();
+      assert.equal(await itemId(page, 'test'), second.id);
+      await selection(page, 'test', second.options.find((option) => option.value === second.correct).text);
+      await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+      await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+      assert.equal(await page.getByRole('heading', { name: 'Итоги повторения ошибок' }).count(), 1);
+      assert.equal((await state(page)).errors.test[second.id].box, 0);
+      await page.getByRole('button', { name: 'Пройти заново', exact: true }).click();
+      assert.equal(await itemId(page, 'test'), first.id);
+
+      const layouts = new Set();
+      const firstItems = new Set();
+      for (let attempt = 0; attempt < 8; attempt++) {
+        await page.getByRole('button', { name: 'Пройти заново', exact: true }).click();
+        layouts.add((await page.locator('#test-content .option span:nth-child(2)').allTextContents()).join('|'));
+      }
+      await page.locator('#test [data-order]').selectOption('random');
+      for (let attempt = 0; attempt < 8; attempt++) {
+        await page.getByRole('button', { name: 'Пройти заново', exact: true }).click();
+        firstItems.add(await itemId(page, 'test'));
+      }
+      assert.ok(layouts.size > 1);
+      assert.ok(firstItems.size > 1);
+      assert.ok([...firstItems].every((id) => questions.some((question) => question.id === id && question.card.exam === 1)));
+      assert.deepEqual(issues, []);
+    } finally {
+      await profile.close();
+    }
+  });
+
+  await t.test('контрольные задания Work по темам 14, 16 и 19', async () => {
+    const profile = await context();
+    try {
+      const page = await profile.newPage();
+      const issues = await open(page, server.address + '/vve-trainer/');
+      await tab(page, 'test');
+      const checked = [
+        ['vve_14_03', 'D', '2NH₄⁺ + 3O₂ → 2NO₂⁻ + 4H⁺ + 2H₂O.'],
+        ['vve_16_05', 'A', '2H₂O → O₂ + 4H⁺ + 4e⁻.'],
+        ['vve_16_08', 'C', 'Вода широко доступна'],
+        ['vve_19_10', 'C', 'Есть частичные подтверждения']
+      ];
+      for (const [id, letter, expected] of checked) {
+        const question = questionById.get(id);
+        const key = question.options.find((option) => option.value === letter);
+        assert.equal(question.correct, letter);
+        await orderAndExam(page, 'test', 'sequential', String(question.card.exam));
+        await page.locator('#test-restart').click();
+        const position = Number(id.split('_').at(-1));
+        for (let count = 1; count < position; count++) {
+          await page.getByRole('button', { name: 'Пропустить', exact: true }).click();
+        }
+        assert.equal(await itemId(page, 'test'), id);
+        await selection(page, 'test', key.text);
+        await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+        assert.ok((await page.locator('#test-content .option.correct').innerText()).includes(expected), id);
+      }
+      assert.deepEqual((await state(page)).errors.test, {});
+      assert.deepEqual(issues, []);
+    } finally {
+      await profile.close();
+    }
+  });
+
+  await t.test('старый прогресс, формулировки, два режима ошибок и цикл 1/3/7', async () => {
+    const profile = await context({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    try {
+      const page = await profile.newPage();
+      const archivedId = archiveIds[0];
+      const retainedId = 'vve_14_01';
+      const clock = new Date();
+      await page.clock.install({ time: clock });
+      await page.addInitScript(({ legacy, recall, archivedId, retainedId }) => {
+        if (localStorage.getItem('theme')) return;
+        localStorage.setItem('theme', 'dark');
+        localStorage.setItem(recall, JSON.stringify({ known: { v07: true } }));
+        localStorage.setItem(legacy, JSON.stringify({
+          test: { [archivedId]: { wrong: 8 }, [retainedId]: { wrong: 3 } }, recall: { v07: { missed: 2 } }
+        }));
+      }, { legacy: LEGACY_ERRORS_KEY, recall: RECALL_KEY, archivedId, retainedId });
+      const issues = await open(page, server.address + '/vve-trainer/');
+      const archive = await page.evaluate((key) => localStorage.getItem(key), ARCHIVE_KEY);
+      assert.deepEqual(JSON.parse(archive).test, { [archivedId]: { wrong: 8 } });
+      assert.deepEqual(Object.keys((await state(page)).errors.test), [retainedId]);
+      assert.equal(await page.locator('#error-count').innerText(), '2');
+      await tab(page, 'recall');
+      await page.locator('#recall [data-section]').selectOption('Картина мира');
+      assert.equal(await page.locator('#recall [data-exam] option').count(), 3);
+      await page.locator('#recall [data-section]').selectOption('');
+      await orderAndExam(page, 'recall', 'sequential', '');
+      assert.equal(await itemId(page, 'recall'), 'v01');
+      await page.locator('#recall-content textarea').fill('Мой письменный ответ');
+      await tab(page, 'notes');
+      await tab(page, 'recall');
+      assert.equal(await page.locator('#recall-content textarea').inputValue(), 'Мой письменный ответ');
+      await page.getByRole('button', { name: 'Пропустить', exact: true }).click();
+      assert.equal(await itemId(page, 'recall'), 'v02');
+      assert.deepEqual(Object.keys((await state(page)).errors.recall), ['v07']);
+      await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+      await page.getByRole('button', { name: 'Не знал', exact: true }).click();
+      await page.locator('#recall-content [data-item-id="v03"]').waitFor();
+      assert.equal((await state(page)).errors.recall.v02.wrong, 1);
+      await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+      await page.getByRole('button', { name: 'Знал', exact: true }).click();
+      await page.locator('#recall-content [data-item-id="v04"]').waitFor();
+      await page.getByRole('button', { name: 'Повторить изученные' }).click();
+      assert.equal(await itemId(page, 'recall'), 'v03');
+      await page.getByRole('button', { name: 'Пропустить', exact: true }).click();
+      assert.equal(await itemId(page, 'recall'), 'v07');
+      await page.locator('#recall [data-order]').selectOption('random');
+      assert.ok(['v03', 'v07'].includes(await itemId(page, 'recall')));
+      await tab(page, 'errors');
+      await page.locator('#errors [data-section]').selectOption('Картина мира');
+      assert.equal(await page.locator('#errors [data-exam] option').count(), 3);
+      await page.locator('#errors [data-section]').selectOption('');
+      await page.locator('#error-type').selectOption('recall');
+      assert.equal(await page.locator('#error-content .error-row').count(), 2);
+      await page.locator('#errors [data-exam]').selectOption('7');
+      assert.equal(await page.locator('#error-content .error-row').count(), 1);
+      await page.getByRole('button', { name: 'Повторить', exact: true }).click();
+      await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+      await page.getByRole('button', { name: 'Знал', exact: true }).click();
+      await page.locator('#error-content .feedback.correct').waitFor();
+      assert.equal((await state(page)).errors.recall.v07.box, 1);
+      await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+      await page.locator('#errors [data-exam]').selectOption('14');
+      await page.locator('#error-type').selectOption('test');
+      await page.locator('#error-mode').selectOption('one');
+      const question = questionById.get(retainedId);
+      for (const [index, days] of [1, 3, 7, 0].entries()) {
+        await page.getByRole('button', { name: 'Начать повторение (1)', exact: true }).click();
+        assert.equal(await itemId(page, 'error'), retainedId);
+        await selection(page, 'error', question.options.find((option) => option.value === question.correct).text);
+        assert.equal((await state(page)).errors.test[retainedId].box, index);
+        await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+        await page.getByRole('button', { name: 'Дальше', exact: true }).click();
+        const current = (await state(page)).errors.test[retainedId];
+        if (days) {
+          assert.equal(current.box, index + 1);
+          assert.equal(await page.getByRole('button', { name: 'Начать повторение (0)', exact: true }).isEnabled(), false);
+          if (index === 0) {
+            await screenshot(page, name + '-interval-390-dark.png');
+            await page.reload();
+            await page.locator('#notes-content article').first().waitFor();
+            await tab(page, 'errors');
+            await page.locator('#errors [data-exam]').selectOption('14');
+            await page.locator('#error-type').selectOption('test');
+            await page.locator('#error-mode').selectOption('one');
+            assert.equal((await state(page)).errors.test[retainedId].due, current.due);
+          }
+          await page.clock.fastForward(days * DAY + 1000);
+        } else {
+          assert.equal(current, undefined);
+        }
+      }
+      assert.equal(await page.evaluate((key) => localStorage.getItem(key), ARCHIVE_KEY), archive);
+      assert.deepEqual(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).known, RECALL_KEY), { v03: true, v07: true });
+      assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+      assert.deepEqual(issues, []);
+    } finally {
+      await profile.close();
+    }
+  });
+});
